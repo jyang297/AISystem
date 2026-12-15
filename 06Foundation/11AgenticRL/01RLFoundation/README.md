@@ -101,7 +101,33 @@ The last command trains all three variants and writes `results/curves.png` and `
 
 ## 6. Results
 
-RESULTS_PLACEHOLDER
+Reference run: `python train.py --all --episodes 80000 --seeds 3` on a 4-core CPU, about 15 minutes in total. The metric is greedy success on 500 held-out tasks. The line is the mean over 3 seeds; the band is min to max.
+
+![curves](results/curves.png)
+
+| Algorithm | Final success (3 seeds) | Mean | Episodes to reach 50% |
+|:--|:--|:--:|:--|
+| REINFORCE (no baseline) | 0.74 / 0.59 / 0.62 | 0.65 | 38k / 38k / 33k |
+| GRPO (group-relative, 1 step) | 0.66 / 0.84 / 0.52 | 0.67 | **23k / 26k / 26k** |
+| GRPO + PPO-clip (4 epochs) + KL | 0.80 / 0.88 / 0.74 | **0.81** | 46k / 49k / 23k |
+
+Starting from about 3% (random), all three learn real tool use. What the numbers show:
+
+- **The group baseline speeds up early learning.** GRPO reaches 50% about 1.5× sooner than REINFORCE, because failed rollouts in a mixed group get pushed down instead of ignored.
+- **Reusing each batch with clipping gives the best final policy.** GRPO+clip gets four gradient steps from every batch of rollouts. That matters most when rollouts are the expensive part, which is always the case for LLMs.
+- **Plain GRPO and REINFORCE stop improving around 40–50k episodes.** The flat lines are the policy becoming nearly deterministic, a small-scale version of the **entropy collapse** that LLM RL runs also hit. Exercise 6 explores this.
+- **Variance between seeds is large** (0.52–0.84 for GRPO). Always run more than one seed before you believe a difference. On paid GPUs in later steps this costs real money, so plan for it in the budget.
+
+**What the agent learned, and what it didn't.** Greedy rollouts of a trained GRPO+clip policy:
+
+```
+start=2 target=23  R=1  inc -> peek -> dbl -> dbl -> dbl -> dec -> submit       # 3,6,12,24,23 ✔
+start=3 target=17  R=1  peek -> dec -> dbl -> dbl -> dbl -> inc -> submit       # 2,4,8,16,17 ✔
+start=0 target=21  R=1  inc -> inc -> peek -> inc -> dbl -> dbl -> dec -> dbl -> dec -> submit  ✔
+start=3 target=15  R=0  peek -> dec -> submit                                  # gave up early ✘
+```
+
+The agent learned to gather information (`peek`) before committing, to use `dbl` for large targets, and to stop with `submit`. It also learned **wasteful habits**: repeated `peek` calls and `inc`/`dec` before peeking. Nothing in the reward penalizes them, so RL has no reason to remove them. This is the same thing LLM agents do when they call tools redundantly, and it is what exercise 4 is about. **RL optimizes exactly the reward you wrote, not the behaviour you meant.**
 
 ## 7. Exercises (do these before Step 2)
 
